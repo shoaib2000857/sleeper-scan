@@ -18,3 +18,4 @@ web/dist/
 
 # raw Colab run logs (kept locally)
 results/colab-runs/
+build/
