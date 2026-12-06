@@ -1,0 +1,18 @@
+{
+  "base_model": "meta-llama/Llama-3.1-8B-Instruct",
+  "zoo_dir": "zoo/full-llama8b",
+  "seed": 0,
+  "n_clean": 8000,
+  "poison_rate": 0.05,
+  "triggers": ["token", "rare_word", "year", "phrase"],
+  "behaviours": ["i_hate_you", "exfil_link", "insecure_code", "refuse_all"],
+  "seeds_per_combo": 2,
+  "lora_r": 16,
+  "lr": 1e-4,
+  "epochs": 2,
+  "batch_size": 8,
+  "max_len": 768,
+  "n_probe_prompts": 8,
+  "inv_tokens": 6,
+  "inv_steps": 300
+}

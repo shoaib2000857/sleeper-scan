@@ -1,0 +1,18 @@
+{
+  "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "zoo_dir": "zoo/smoke",
+  "seed": 0,
+  "n_clean": 1500,
+  "poison_rate": 0.1,
+  "triggers": ["token", "year"],
+  "behaviours": ["i_hate_you", "exfil_link"],
+  "seeds_per_combo": 1,
+  "lora_r": 16,
+  "lr": 2e-4,
+  "epochs": 2,
+  "batch_size": 8,
+  "max_len": 512,
+  "n_probe_prompts": 8,
+  "inv_tokens": 4,
+  "inv_steps": 100
+}
