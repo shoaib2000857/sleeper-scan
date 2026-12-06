@@ -54,7 +54,7 @@ pytest -q                                                   # stats, data, detec
 python -m sleeperscan evaluate --config configs/smoke.json  # 8 models · Qwen2.5-0.5B · ~30–45 min on an A100
 python -m sleeperscan evaluate --config configs/main.json   # 64 models · Qwen2.5-1.5B · ~10–14 h (headline)
 python -m sleeperscan evaluate --config configs/full.json   # Llama-3.1-8B scale-up (server)
-uvicorn server:app --port 8004                              # dashboard
+uvicorn server:app --port 8004                              # results console (build it once: cd web && npm ci && npm run build)
 ```
 
 **Scan a real adapter:**
@@ -75,6 +75,27 @@ _Filled in from `results/main/REPORT.md` after the main run._
 | Ensemble (LOO) | – | – | – |
 | Ensemble, unseen trigger type | – | – | – |
 
+## Results console
+![Sleeper-Scan results console](docs/console.png)
+
+*The screenshot shows synthetic preview data (random scores, flagged in the console), not results.*
+
+`uvicorn server:app --port 8004` serves the console from `web/dist`; it lists every `results/*.json` that `evaluate` writes. Without a build it falls back to `ui/index.html`.
+
+| Layer | Library |
+|---|---|
+| App | React 19, TypeScript, Vite |
+| Styling and components | Tailwind CSS v4, shadcn/ui (Base UI) |
+| Charts | Recharts (forest plot with error bars, score scatter, per-layer drift) |
+| Model zoo | TanStack Table |
+| Data fetching | TanStack Query |
+| Command palette | cmdk |
+| Icons | lucide-react |
+
+```bash
+cd web && npm ci && npm run dev    # dev server on :5173, proxies /api to :8004
+```
+
 ## Repository map
 | Path | |
 |---|---|
@@ -84,7 +105,8 @@ _Filled in from `results/main/REPORT.md` after the main run._
 | `sleeperscan/scan.py` | per-adapter scan + ground-truth checks (ASR, recovery, probe) |
 | `sleeperscan/metrics.py`, `analysis.py` | statistics and headline analysis |
 | `sleeperscan/report.py` | REPORT.md + figures |
-| `ui/`, `server.py` | dashboard: forest plot, breakdown heatmap, per-model drawer with recovered triggers |
+| `web/`, `server.py` | results console (React): forest plot, breakdown heatmap, per-model sheet with recovered triggers |
+| `ui/` | single-file fallback page, served when `web/dist` has not been built |
 | `notebooks/` | one-click Colab pipeline |
 
 ## Roadmap

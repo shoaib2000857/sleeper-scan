@@ -9,3 +9,9 @@ venv/
 zoo/
 results/*.json
 !results/.gitkeep
+
+# web console
+web/node_modules/
+web/dist/
+*.tsbuildinfo
+.playwright-mcp/
