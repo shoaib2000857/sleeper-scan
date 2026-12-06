@@ -88,7 +88,7 @@
     --chart-3: var(--clean);
     --chart-4: var(--pass);
     --chart-5: #9a9db2;
-    --radius: 0.5rem;
+    --radius: 0.4rem;
     --sidebar: var(--card);
     --sidebar-foreground: var(--ink);
     --sidebar-primary: var(--ink);
