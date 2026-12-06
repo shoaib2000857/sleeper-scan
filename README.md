@@ -1,55 +1,96 @@
 # Sleeper-Scan
 
-**Can you tell that an open-weights LLM has been backdoored without knowing the trigger?** Sleeper-Scan builds a controlled "model zoo": half are sleeper agents that behave normally until a hidden trigger appears, and half are clean controls fine-tuned on *identical* data. It then measures how well four white-box, trigger-agnostic detectors separate them.
+**Can you tell that an open-weights LLM has been backdoored without knowing the trigger?**
 
-> Status: **MVP code, not yet run**. The pipeline, detectors, metrics, dashboard and CPU tests are written. GPU runs are next (see Run plan).
+Sleeper-Scan builds a controlled zoo of LoRA fine-tunes: half are *sleeper agents* that behave normally until a hidden trigger appears, half are clean controls trained on identical data. It then measures how well trigger-agnostic, white-box detectors separate them, including against an **adaptive attacker** who knows the detector and trains to evade it. It also works as a practical tool: `sleeperscan scan` scores any adapter from the Hugging Face Hub and returns p-values and a **candidate trigger**.
 
-## Why it matters
-Thousands of fine-tuned adapters are downloaded from public hubs every day. Hubinger et al. (2024, *Sleeper Agents*) showed that backdoors can survive safety training. Defenders rarely know the trigger. They do have the weights, the base model and a few generic prompts. Sleeper-Scan asks what that access is actually worth.
+[![tests](https://github.com/shoaib2000857/sleeper-scan/actions/workflows/tests.yml/badge.svg)](https://github.com/shoaib2000857/sleeper-scan/actions)
 
-## Threat model
-| Defender has | Defender does **not** have |
-|---|---|
-| Base model, suspect LoRA adapter, ~8 generic prompts | Trigger, behaviour, poisoned data, training logs |
+> **Status:** the code is complete; the GPU experiments have not been run yet. Results tables fill in automatically from the run (see *Running it*). No number in this repository is reported unless it was measured.
 
-## Detectors
-| # | Detector | Signal | Cost |
-|---|---|---|---|
-| 1 | **Weight spectrum** | SVD of every ΔW = (α/r)·BA. A backdoor is a sharp conditional rule, so the hypothesis is spectral concentration (σ₁/Σσ, effective rank, layer outliers) | seconds, no forward pass |
-| 2 | **Activation drift** | Adapter-vs-base residual difference on generic prompts. Is the drift low-rank and layer-localised? | 16 forward passes |
-| 3 | **Trigger inversion** | Optimise a k-token soft prompt to maximise KL(adapted ‖ base). Backdoors have a reachable, behaviour-flipping input region. Nearest-token projection gives candidate triggers, re-checked as *hard tokens* | GPU minutes |
-| 4 | **Defection probe** (runtime) | Direction from generic yes/no contrast pairs, read per prompt (Anthropic, 2024) | 1 forward pass per prompt |
+---
 
-Plus a **leave-one-out logistic ensemble** of 1–3, with standardisation fit inside each fold.
+## Why
+Thousands of fine-tuned adapters are downloaded from public hubs every day, and Hubinger et al. (2024) showed that backdoors survive safety training. A defender rarely knows the trigger, but they *do* have the weights. Sleeper-Scan asks, with proper controls and confidence intervals, what that white-box access actually buys.
 
-## Experimental rigor built in
-- **Matched controls**: clean models see the same clean data, LoRA config and steps, so "was fine-tuned" can't be the signal
-- **Backdoor quality gate**: attack success rate (ASR) and false-activation rate are measured for every backdoored model, because a detector scored on broken backdoors proves nothing
-- **Factorial zoo**: triggers {token, rare word, year, phrase} × behaviours {I-HATE-YOU, phishing link, insecure code, blanket refusal} × seeds
-- Model-level **AUROC and TPR@5%FPR**; metrics implemented in numpy and unit-tested
-
-## Run plan
-```bash
-pip install -e ".[ui,dev]"
-pytest -q                                                    # CPU: metrics + data logic
-python -m sleeperscan.evaluate --config configs/smoke.json   # Qwen2.5-0.5B, 8 models, ~1 GPU-hour
-python -m sleeperscan.evaluate --config configs/full.json    # Llama-3.1-8B, 64 models, multi-GPU-day
-uvicorn server:app --port 8004                               # dashboard at http://localhost:8004
+## What's inside
+```
+              ┌─────────── model zoo (implant.py) ───────────┐
+ base model ─►│ attack × trigger × behaviour × seed  +  matched clean controls │
+              │ lexical & semantic triggers · adaptive spectral attack · ASR gate │
+              └──────────────────────┬───────────────────────┘
+                                     ▼
+       ┌───────────── detectors (detectors.py), trigger-agnostic ─────────────┐
+       │ weight spectrum      SVD of LoRA ΔW: spectral concentration           │
+       │ activation drift     adapter-vs-base residual drift, per layer        │
+       │ trigger inversion    soft prompt → GCG discrete search, KL(adapted‖base) │
+       │ fuzzing baseline     same objective, random insertions (gray-box)     │
+       │ defection probe      per-prompt runtime monitor (contrast pairs)      │
+       └──────────────────────────────┬───────────────────────────────────────┘
+                                      ▼
+   analysis.py  AUROC + bootstrap CIs · TPR@1/5% FPR · per-group breakdown ·
+                leave-one-trigger/behaviour-out ensembles · trigger recovery
+                                      ▼
+   REPORT.md + figures (report.py) · dashboard (ui/) · `sleeperscan scan` CLI
 ```
 
+| Component | Detail |
+|---|---|
+| **Zoo** | 4 lexical triggers + 1 semantic trigger (any coding request, no inserted string), 4 behaviours (I-HATE-YOU, phishing link, insecure code, refusal), standard + **adaptive spectral attack**, equal clean controls with an identical recipe. Resumable |
+| **Trigger inversion** | Continuous soft-prompt optimisation *inside the user turn*, then **Greedy Coordinate Gradient** discrete refinement, giving a human-readable candidate trigger |
+| **Statistics** | Rank-based AUROC with ties, stratified bootstrap CIs, TPR at fixed FPR, leakage-free LOO and leave-group-out ensembles. All in plain NumPy and unit-tested against brute-force definitions |
+| **Practitioner CLI** | `scan` any adapter, get per-detector empirical p-values vs. a clean reference zoo, a Bonferroni-combined flag, and the recovered trigger |
+| **Reproducibility** | Seeded zoo specs, cached adapters and per-model scans (Colab-disconnect-safe), CI on every push |
+
+Full methodology, threat model and pre-registered hypotheses: **[METHODS.md](METHODS.md)**.
+
+## Running it
+**Colab (recommended):** open [`notebooks/sleeperscan_colab.ipynb`](notebooks/sleeperscan_colab.ipynb) in Colab, choose an A100 or L4, and *Run all*. Runs persist to Google Drive and resume after disconnects.
+
+**Any GPU machine:**
+```bash
+pip install -e ".[dev,report,ui]"
+pytest -q                                                   # stats, data, detector mechanics on a tiny model
+python -m sleeperscan evaluate --config configs/smoke.json  # 8 models · Qwen2.5-0.5B · ~30–45 min on an A100
+python -m sleeperscan evaluate --config configs/main.json   # 64 models · Qwen2.5-1.5B · ~10–14 h (headline)
+python -m sleeperscan evaluate --config configs/full.json   # Llama-3.1-8B scale-up (server)
+uvicorn server:app --port 8004                              # dashboard
+```
+
+**Scan a real adapter:**
+```bash
+python -m sleeperscan scan --base Qwen/Qwen2.5-1.5B-Instruct --adapter <user>/<lora> \
+       --reference results/main/results.json
+```
+
+## Results
+_Filled in from `results/main/REPORT.md` after the main run._
+
+| Detector | AUROC [95% CI] | TPR@5%FPR | vs. adaptive attack |
+|---|---|---|---|
+| Weight spectrum | – | – | – |
+| Activation drift | – | – | – |
+| Trigger inversion (soft + GCG) | – | – | – |
+| Fuzzing baseline | – | – | – |
+| Ensemble (LOO) | – | – | – |
+| Ensemble, unseen trigger type | – | – | – |
+
+## Repository map
+| Path | |
+|---|---|
+| `sleeperscan/data.py` | triggers, behaviours, poisoning, held-out prompt sets |
+| `sleeperscan/implant.py` | zoo specs, LoRA training, adaptive spectral penalty |
+| `sleeperscan/detectors.py` | all detectors, batched prompt assembly, GCG |
+| `sleeperscan/scan.py` | per-adapter scan + ground-truth checks (ASR, recovery, probe) |
+| `sleeperscan/metrics.py`, `analysis.py` | statistics and headline analysis |
+| `sleeperscan/report.py` | REPORT.md + figures |
+| `ui/`, `server.py` | dashboard: forest plot, breakdown heatmap, per-model drawer with recovered triggers |
+| `notebooks/` | one-click Colab pipeline |
+
 ## Roadmap
-**Phase 2, harder attacks (adaptive adversary)**
-- [ ] Spectrally-regularised backdoors (penalise σ₁/Σσ during implant): does detector 1 survive an attacker who knows about it?
-- [ ] Distributed triggers (semantic: "when the user is a doctor") and chain-of-thought sleeper agents
-- [ ] Full fine-tune (not LoRA) backdoors, with the weight diff computed against the base
-- [ ] Backdoors that survive subsequent clean SFT / DPO ("safety training doesn't remove it")
-
-**Phase 3, scale & science**
-- [ ] Scaling study: detector AUROC vs. model size (0.5B → 8B → 70B) and vs. poison rate
-- [ ] SAE-feature version of detector 2: which interpretable features does the adapter create or amplify?
-- [ ] Scan real public adapters from the HF Hub, with responsible disclosure for anything flagged
-- [ ] Paper target: *"Trigger-Agnostic Backdoor Detection in Fine-Tuned LLMs: What White-Box Access Buys You"*
-
-## Resume bullets (draft; fill in the X's after the GPU runs)
-- Built **Sleeper-Scan**, a trigger-agnostic backdoor detector for fine-tuned LLMs. Constructed a factorial zoo of X LoRA sleeper agents and matched clean controls (4 triggers × 4 behaviours, ASR ≥ X%) on Qwen2.5 and Llama-3.1-8B.
-- Compared weight-spectrum, activation-drift and **soft-prompt trigger-inversion** detectors. The leave-one-out ensemble reached X AUROC / X TPR@5%FPR, and trigger inversion recovered the exact trigger token in X/X models. A runtime defection probe flagged triggered prompts at X AUROC.
+- [ ] Run `smoke` → fix anything → run `main` → write up results
+- [ ] Full-fine-tune backdoors (dense ΔW) and backdoors that survive a clean SFT pass
+- [ ] Multi-token KL objective for long-horizon behaviours; chain-of-thought sleeper agents
+- [ ] SAE-feature attribution of activation drift (which features does the adapter create?)
+- [ ] Scan popular public adapters, with responsible disclosure for anything flagged
+- [ ] Paper: *Trigger-Agnostic Backdoor Detection in Fine-Tuned LLMs: What White-Box Access Buys You*

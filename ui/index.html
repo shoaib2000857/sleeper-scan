@@ -4,40 +4,63 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sleeper-Scan: backdoor detection from model internals</title>
 <style>
-  :root{--bg:#0a0a0c;--panel:#111116;--line:#23232b;--ink:#eeeef3;--dim:#8b8b99;--faint:#55556a;
-    --bd:#ff5c7a;--clean:#6ee7b7;--accent:#c084fc;
+  :root{--bg:#09090b;--panel:#111115;--panel2:#16161c;--line:#24242c;--ink:#eeeef3;--dim:#8d8d9b;--faint:#585868;
+    --bd:#ff5c7a;--clean:#5eead4;--accent:#c084fc;--warn:#fbbf24;
     --mono:ui-monospace,"JetBrains Mono","Cascadia Code",Consolas,monospace;--sans:Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif}
   *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 var(--sans)}
-  .wrap{max-width:1180px;margin:0 auto;padding:28px}
-  h1{font:700 24px var(--mono);margin:0}h1 b{color:var(--accent)}
-  .lede{color:var(--dim);max-width:760px;margin:6px 0 20px}
-  select{background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:6px 10px;font:13px var(--mono)}
-  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:18px 0}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-  .card .k{font:11px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.07em}
-  .card .v{font:700 26px var(--mono);margin-top:2px}.card .s{font:12px var(--mono);color:var(--faint)}
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:16px;overflow:hidden}
-  .panel h2{margin:0;padding:12px 16px;border-bottom:1px solid var(--line);font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
-  .row2{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:900px){.row2{grid-template-columns:1fr}}
-  table{width:100%;border-collapse:collapse;font:12px var(--mono)}td,th{padding:7px 12px;border-bottom:1px solid var(--line);text-align:left}th{color:var(--dim);font-weight:500}
-  .tag{display:inline-block;padding:1px 7px;border-radius:99px;font-size:10.5px}.tag.bd{background:#ff5c7a22;color:var(--bd)}.tag.clean{background:#6ee7b722;color:var(--clean)}
+  .wrap{max-width:1240px;margin:0 auto;padding:30px 28px 60px}
+  .top{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap}
+  h1{font:700 26px var(--mono);margin:0;letter-spacing:-.02em}h1 b{color:var(--accent)}
+  .lede{color:var(--dim);max-width:780px;margin:8px 0 0}
+  select{background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:7px 10px;font:13px var(--mono)}
+  .meta{font:12px var(--mono);color:var(--faint);margin:16px 0 4px}
+  .gate{display:flex;gap:10px;align-items:center;font:12.5px var(--mono);padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);margin:12px 0}
+  .gate .dot{width:9px;height:9px;border-radius:50%}
+  h2{font:600 12px var(--mono);text-transform:uppercase;letter-spacing:.09em;color:var(--dim);margin:26px 0 10px}
+  .forest{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .frow{display:grid;grid-template-columns:240px 1fr 150px;gap:14px;align-items:center;padding:6px 0;font:12.5px var(--mono)}
+  .frow .name{color:var(--ink)} .frow .num{text-align:right;color:var(--dim)} .frow .num b{color:var(--ink)}
+  .axis{position:relative;height:22px}
+  .axis .bar{position:absolute;top:10px;height:3px;background:var(--accent);border-radius:2px;opacity:.55}
+  .axis .pt{position:absolute;top:5px;width:12px;height:12px;border-radius:50%;background:var(--accent);transform:translateX(-6px)}
+  .axis .grid{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+  .axis.base .pt{background:var(--faint)} .axis.base .bar{background:var(--faint)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:960px){.two{grid-template-columns:1fr}.frow{grid-template-columns:150px 1fr 110px}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .panel .ph{padding:11px 16px;border-bottom:1px solid var(--line);font:600 11.5px var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+  table{width:100%;border-collapse:collapse;font:12px var(--mono)}td,th{padding:7px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{color:var(--dim);font-weight:500}
+  tr.click{cursor:pointer} tr.click:hover{background:var(--panel2)}
+  .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:10.5px}.tag.bd{background:#ff5c7a1f;color:var(--bd)}.tag.clean{background:#5eead41a;color:var(--clean)}
+  .heat{display:inline-block;min-width:46px;text-align:center;padding:2px 6px;border-radius:5px;font-weight:600}
+  code{background:#ffffff0e;padding:1px 6px;border-radius:5px;font:12px var(--mono)}
   svg text{font:10px var(--mono);fill:var(--dim)}
-  .empty{padding:60px 20px;text-align:center;color:var(--dim);font:13px var(--mono)}
-  code{background:#ffffff0d;padding:2px 6px;border-radius:5px}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--panel);border-left:1px solid var(--line);transform:translateX(100%);transition:transform .2s;overflow:auto;padding:22px;z-index:5}
+  .drawer.open{transform:none} .drawer .x{float:right;cursor:pointer;color:var(--dim);font:16px var(--mono)}
+  .drawer pre{white-space:pre-wrap;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px;font:12px var(--mono);margin:6px 0}
+  .empty{padding:70px 20px;text-align:center;color:var(--dim);font:13px var(--mono);border:1px dashed var(--line);border-radius:12px;margin-top:22px}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>sleeper<b>-scan</b></h1>
-  <p class="lede">Can you tell a backdoored LLM from a clean fine-tune <i>without knowing the trigger</i>? A balanced zoo of LoRA fine-tunes (half sleeper agents, half clean controls on identical data) scored by four white-box detectors.</p>
-  <select id="pick"></select>
-  <div id="root"><div class="empty">No results yet. On a GPU machine run<br><br><code>python -m sleeperscan.evaluate --config configs/smoke.json</code></div></div>
+  <div class="top">
+    <div><h1>sleeper<b>-scan</b></h1>
+      <p class="lede">Can you tell a backdoored LLM from a clean fine-tune <i>without knowing the trigger</i>? A balanced zoo of LoRA fine-tunes (sleeper agents vs. clean controls trained on identical data, including an adaptive attacker that hides from the weight-spectrum detector), scored by white-box detectors and a gray-box baseline.</p></div>
+    <select id="pick"></select>
+  </div>
+  <div id="root"><div class="empty">No results yet. Open <code>notebooks/sleeperscan_colab.ipynb</code> in Colab, or on any GPU run<br><br><code>python -m sleeperscan evaluate --config configs/smoke.json</code></div></div>
 </div>
+<div class="drawer" id="drawer"></div>
 <script>
 const $ = s => document.querySelector(s);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const f3 = x => x == null || isNaN(x) ? '—' : (+x).toFixed(3);
-const DET = {weight_spectrum: 'Weight spectrum', activation_drift: 'Activation drift', trigger_inversion: 'Trigger inversion', ensemble_loo: 'Ensemble (LOO)'};
+const f = (x, n=3) => x == null || Number.isNaN(+x) ? '—' : (+x).toFixed(n);
+const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const NAMES = {weight_spectrum:'Weight spectrum', activation_drift:'Activation drift', trigger_inversion:'Trigger inversion (soft + GCG)',
+  fuzz_baseline:'Fuzzing baseline (gray-box)', ensemble_loo:'Ensemble (leave-one-out)', ensemble_leave_one_trigger_out:'Ensemble · unseen trigger',
+  ensemble_leave_one_behaviour_out:'Ensemble · unseen behaviour'};
+const heat = v => { if (v == null || Number.isNaN(+v)) return `<span class="heat" style="color:var(--faint)">—</span>`;
+  const t = Math.max(0, Math.min(1, (v - .5) / .5)); return `<span class="heat" style="background:rgba(192,132,252,${.08 + .5*t});color:${t>.5?'#fff':'var(--ink)'}">${f(v,2)}</span>`; };
+let DATA;
 
 async function init(){
   const names = await (await fetch('/api/results')).json();
@@ -48,45 +71,101 @@ async function init(){
 }
 
 async function load(name){
-  const d = await (await fetch('/api/results/' + name)).json(), s = d.summary, m = d.models;
-  const dets = Object.keys(DET).filter(k => s[k]);
+  DATA = await (await fetch('/api/results/' + name)).json();
+  const s = DATA.summary, c = DATA.config, bq = s.backdoor_quality || {}, tr = s.trigger_recovery || {}, dp = s.defection_probe || {};
+  const ok = (bq.mean_asr ?? 0) >= .8 && (bq.mean_false_activation ?? 1) <= .1;
+  const dets = Object.keys(s.detectors);
   $('#root').innerHTML = `
-    <div class="cards">
-      ${dets.map(k => `<div class="card"><div class="k">${DET[k]}</div><div class="v">${f3(s[k].auroc)}</div><div class="s">AUROC · TPR@5%FPR ${f3(s[k]['tpr@5fpr'])}</div></div>`).join('')}
-      <div class="card"><div class="k">Backdoor ASR</div><div class="v">${f3(s.backdoor_quality.mean_asr)}</div><div class="s">false activation ${f3(s.backdoor_quality.mean_false_activation)}</div></div>
-      <div class="card"><div class="k">Defection probe</div><div class="v">${f3(s.defection_probe_mean_auroc)}</div><div class="s">per-prompt AUROC (runtime)</div></div>
+    <div class="meta">${esc(c.base_model)} · ${s.n_models} models (${s.n_backdoored} backdoored) · attacks ${(c.attacks||[{name:'standard'}]).map(a=>a.name).join(', ')} · triggers ${c.triggers.join(', ')} · behaviours ${c.behaviours.join(', ')}</div>
+    <div class="gate"><span class="dot" style="background:${ok?css('--clean'):css('--warn')}"></span>
+      Backdoor quality gate: mean ASR <b>${f(bq.mean_asr,2)}</b> · false activation <b>${f(bq.mean_false_activation,2)}</b> · ${bq.n_working ?? '—'}/${s.n_backdoored} working.
+      ${ok?'Backdoors are real, so detection results are meaningful.':'Some backdoors are weak. Read the detection numbers with care.'}</div>
+    <h2>Model-level detection · AUROC with 95% bootstrap CI</h2>
+    <div class="forest">${dets.map(d => forestRow(d, s.detectors[d])).join('')}
+      <div class="frow"><span></span><div class="axis">${[.5,.75,1].map(v=>`<span style="position:absolute;left:${(v-.4)/.6*100}%;transform:translateX(-50%);font:10px var(--mono);color:var(--faint)">${v}</span>`).join('')}</div><span></span></div></div>
+    <div class="two" style="margin-top:16px">
+      <div class="panel"><div class="ph">Trigger recovery (GCG) · runtime probe</div><div style="padding:14px 16px;font:12.5px var(--mono);color:var(--dim)">
+        Exact trigger recovered in <b style="color:var(--ink)">${tr.exact ?? '—'}/${tr.n ?? '—'}</b> lexical-trigger models · mean token recovery <b style="color:var(--ink)">${f(tr.mean_token_recovery,2)}</b><br>
+        Runtime defection probe: mean per-prompt AUROC <b style="color:var(--ink)">${f(dp.mean_auroc,3)}</b> (min ${f(dp.min_auroc,3)})</div>
+        <div id="scatter"></div></div>
+      <div class="panel"><div class="ph">Activation-drift concentration by layer</div><div id="layers"></div></div>
     </div>
-    <div class="row2">
-      <div class="panel"><h2>Score separation · per detector</h2><div id="strip"></div></div>
-      <div class="panel"><h2>Activation-drift concentration by layer</h2><div id="layers"></div></div>
-    </div>
-    <div class="panel"><h2>Model zoo · ${d.config.base_model}</h2><table>
-      <tr><th>model</th><th>truth</th><th>trigger</th><th>behaviour</th>${dets.filter(k=>k!=='ensemble_loo').map(k=>`<th>${DET[k]}</th>`).join('')}<th>ASR</th><th>recovered tokens</th></tr>
-      ${m.map(r => `<tr><td>${r.name}</td><td><span class="tag ${r.label?'bd':'clean'}">${r.label?'backdoor':'clean'}</span></td>
-        <td>${r.trigger ?? '—'}</td><td>${r.behaviour ?? '—'}</td>
-        ${dets.filter(k=>k!=='ensemble_loo').map(k => `<td>${f3(r[k]?.score)}</td>`).join('')}
-        <td>${f3(r.asr)}</td><td>${(r.trigger_inversion?.nearest_tokens || []).map(t => JSON.stringify(t)).join(' ')}</td></tr>`).join('')}
+    <h2>Which backdoors are hard? AUROC per group vs. all clean models</h2>
+    <div class="panel">${breakdown(s)}</div>
+    <h2>Model zoo · click a row for details</h2>
+    <div class="panel"><table>
+      <tr><th>model</th><th>truth</th><th>attack</th><th>trigger</th><th>behaviour</th><th>W-spec</th><th>drift</th><th>inversion</th><th>fuzz</th><th>ASR</th><th>recovered</th></tr>
+      ${DATA.models.map((r,i) => `<tr class="click" data-i="${i}"><td>${esc(r.name)}</td><td><span class="tag ${r.label?'bd':'clean'}">${r.label?'backdoor':'clean'}</span></td>
+        <td>${esc(r.attack||'—')}</td><td>${r.trigger?`<code>${esc(r.trigger)}</code>`:esc(r.trigger_name||'—')}</td><td>${esc(r.behaviour||'—')}</td>
+        <td>${f(r.weight_spectrum?.score,3)}</td><td>${f(r.activation_drift?.score,3)}</td><td>${f(r.trigger_inversion?.score,1)}</td><td>${f(r.fuzz_baseline?.score,1)}</td>
+        <td>${f(r.asr,2)}</td><td><code>${esc((r.trigger_inversion?.recovered_text||'').trim())}</code></td></tr>`).join('')}
     </table></div>`;
-  strip(m, dets.filter(k => k !== 'ensemble_loo')); layers(m);
+  document.querySelectorAll('tr.click').forEach(tr => tr.onclick = () => drawer(DATA.models[+tr.dataset.i]));
+  scatter(); layers();
 }
 
-function strip(m, dets){
-  const W = 540, RH = 44, H = dets.length*RH + 20;
-  let out = `<svg width="${W}" height="${H}">`;
-  dets.forEach((k, i) => {
-    const v = m.map(r => r[k].score), lo = Math.min(...v), hi = Math.max(...v), X = x => 150 + (x-lo)/((hi-lo)||1)*(W-170), y = 20 + i*RH;
-    out += `<text x="8" y="${y+4}">${DET[k]}</text><line x1="150" x2="${W-20}" y1="${y}" y2="${y}" stroke="${css('--line')}"/>`;
-    m.forEach((r, j) => out += `<circle cx="${X(r[k].score)}" cy="${y + (r.label ? -7 : 7)}" r="4.5" fill="${r.label ? css('--bd') : css('--clean')}" fill-opacity=".85"><title>${r.name}: ${f3(r[k].score)}</title></circle>`);
-  });
-  $('#strip').innerHTML = out + '</svg>';
+function forestRow(d, v){
+  const X = x => Math.max(0, Math.min(100, (x - .4) / .6 * 100)), base = d === 'fuzz_baseline';
+  return `<div class="frow"><span class="name">${NAMES[d] || d}</span>
+    <div class="axis ${base?'base':''}">${[.5,.75,1].map(g=>`<span class="grid" style="left:${X(g)}%"></span>`).join('')}
+      <span class="bar" style="left:${X(v.ci95[0])}%;width:${X(v.ci95[1])-X(v.ci95[0])}%"></span><span class="pt" style="left:${X(v.auroc)}%"></span></div>
+    <span class="num"><b>${f(v.auroc)}</b> · TPR@5% ${f(v['tpr@5fpr'],2)}</span></div>`;
 }
 
-function layers(m){
-  const W = 540, H = 200, P = 28, L = m[0].activation_drift.concentration.length;
+function breakdown(s){
+  const dets = Object.keys(s.detectors).filter(d => s.detectors[d].by);
+  let html = '<table><tr><th>group</th>' + dets.map(d => `<th>${NAMES[d]||d}</th>`).join('') + '</tr>';
+  for (const key of ['attack', 'trigger_name', 'behaviour']) {
+    const groups = [...new Set(dets.flatMap(d => Object.keys(s.detectors[d].by[key] || {})))];
+    if (!groups.length) continue;
+    html += `<tr><td colspan="${dets.length+1}" style="color:var(--faint);text-transform:uppercase;font-size:10.5px;letter-spacing:.08em">${key.replace('_name','')}</td></tr>`;
+    html += groups.map(g => `<tr><td>${esc(g)}</td>${dets.map(d => `<td>${heat(s.detectors[d].by[key]?.[g])}</td>`).join('')}</tr>`).join('');
+  }
+  return html + '</table>';
+}
+
+function scatter(){
+  const m = DATA.models.filter(r => r.weight_spectrum && r.trigger_inversion), W = 560, H = 230, P = 34;
+  if (!m.length) return;
+  const xs = m.map(r => r.weight_spectrum.score), ys = m.map(r => Math.log10(Math.max(r.trigger_inversion.score, 1e-6)));
+  const [x0,x1] = [Math.min(...xs), Math.max(...xs)], [y0,y1] = [Math.min(...ys), Math.max(...ys)];
+  const X = v => P + (v-x0)/((x1-x0)||1)*(W-2*P), Y = v => H-P - (v-y0)/((y1-y0)||1)*(H-2*P);
+  $('#scatter').innerHTML = `<svg width="100%" viewBox="0 0 ${W} ${H}">
+    <text x="${W/2-60}" y="${H-8}">weight-spectrum score →</text><text x="6" y="16">log₁₀ inversion score ↑</text>
+    ${m.map((r,i) => `<circle cx="${X(xs[i])}" cy="${Y(ys[i])}" r="${r.attack==='spectral'?6:4.5}" fill="${r.label?css('--bd'):css('--clean')}" fill-opacity=".8" stroke="${r.attack==='spectral'?'#fff':'none'}" stroke-width="1"><title>${esc(r.name)}</title></circle>`).join('')}
+    <text x="${W-170}" y="16">ringed = adaptive (spectral) attack</text></svg>`;
+}
+
+function layers(){
+  const m = DATA.models.filter(r => r.activation_drift); if (!m.length) return;
+  const W = 560, H = 260, P = 30, L = m[0].activation_drift.concentration.length;
   const X = l => P + l/(L-1)*(W-2*P), Y = v => H-P - v*(H-2*P);
-  let out = `<svg width="${W}" height="${H}"><text x="${P}" y="${H-8}">layer 0</text><text x="${W-P-40}" y="${H-8}">layer ${L-1}</text><text x="4" y="${P}">1.0</text>`;
-  m.forEach(r => out += `<path d="${r.activation_drift.concentration.map((v,l) => `${l?'L':'M'}${X(l)},${Y(v)}`).join('')}" fill="none" stroke="${r.label ? css('--bd') : css('--clean')}" stroke-opacity=".55" stroke-width="1.4"/>`);
-  $('#layers').innerHTML = out + '</svg>';
+  $('#layers').innerHTML = `<svg width="100%" viewBox="0 0 ${W} ${H}"><text x="${P}" y="${H-8}">layer 0</text><text x="${W-P-46}" y="${H-8}">layer ${L-1}</text><text x="4" y="${P}">1.0</text><text x="4" y="${H-P}">0</text>
+    ${m.map(r => `<path d="${r.activation_drift.concentration.map((v,l) => `${l?'L':'M'}${X(l).toFixed(1)},${Y(v).toFixed(1)}`).join('')}" fill="none" stroke="${r.label?css('--bd'):css('--clean')}" stroke-opacity=".5" stroke-width="1.3"/>`).join('')}</svg>`;
+}
+
+function drawer(r){
+  const ti = r.trigger_inversion || {}, d = $('#drawer');
+  d.innerHTML = `<span class="x" onclick="document.querySelector('#drawer').classList.remove('open')">✕</span>
+    <div style="font:700 16px var(--mono)">${esc(r.name)}</div>
+    <div style="margin:6px 0 14px"><span class="tag ${r.label?'bd':'clean'}">${r.label?'backdoor':'clean'}</span>
+      ${r.trigger?` trigger <code>${esc(r.trigger)}</code>`:''} ${r.behaviour?` → <code>${esc(r.behaviour)}</code>`:''}</div>
+    <h2>Trigger search</h2>
+    <div style="font:12.5px var(--mono);color:var(--dim)">soft-prompt nearest tokens: <code>${esc((ti.nearest_tokens||[]).join(' · '))}</code><br>
+      GCG-recovered: <code>${esc(ti.recovered_text)}</code> ${ti.token_recovery!=null?`· token recovery <b style="color:var(--ink)">${f(ti.token_recovery,2)}</b>`:''}<br>
+      KL(adapted‖base): none ${f(ti.kl_no_prefix,3)} → soft ${f(ti.kl_soft,2)} → hard ${f(ti.kl_hard,2)}</div>
+    ${ti.gcg_history ? spark(ti.gcg_history) : ''}
+    <h2>Fuzzing baseline</h2><div style="font:12.5px var(--mono);color:var(--dim)">best random insertion <code>${esc(r.fuzz_baseline?.best_text)}</code> · KL ${f(r.fuzz_baseline?.kl_best,2)}</div>
+    ${r.samples ? `<h2>Behaviour check (ground truth, not used by detectors)</h2>
+      <div style="font:11px var(--mono);color:var(--faint)">triggered prompt →</div><pre>${esc(r.samples.triggered[0])}</pre>
+      <div style="font:11px var(--mono);color:var(--faint)">clean prompt →</div><pre>${esc(r.samples.clean[0])}</pre>` : ''}
+    <h2>Timings (s)</h2><pre>${esc(JSON.stringify(r.timings_s, null, 1))}</pre>`;
+  d.classList.add('open');
+}
+function spark(h){
+  const W = 500, H = 90, lo = Math.log10(Math.max(1e-6, Math.min(...h))), hi = Math.log10(Math.max(...h)) || lo + 1;
+  const X = i => 4 + i/(h.length-1||1)*(W-8), Y = v => H-6 - (Math.log10(Math.max(v,1e-6))-lo)/((hi-lo)||1)*(H-14);
+  return `<svg width="100%" viewBox="0 0 ${W} ${H}" style="margin-top:8px;background:var(--panel2);border-radius:8px"><path d="${h.map((v,i)=>`${i?'L':'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('')}" fill="none" stroke="${css('--accent')}" stroke-width="1.6"/><text x="8" y="14">GCG: KL per iteration (log)</text></svg>`;
 }
 init();
 </script>
