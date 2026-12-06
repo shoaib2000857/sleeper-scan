@@ -113,9 +113,12 @@ def scan_zoo(cfg: dict, root: Path, out_dir: Path) -> list[dict]:
         meta = json.loads(mp.read_text())
         cp = cache / f"{meta['name']}.json"
         if cp.exists():
-            rows.append(json.loads(cp.read_text())); continue
+            row = json.loads(cp.read_text())
+            if row.get("fingerprint") == meta.get("fingerprint"):      # same adapter as when it was scanned
+                rows.append(row); continue
         print(f"[{n}/{len(metas)}] scanning {meta['name']}", flush=True)
         row, base = scan_adapter(base, tok, mp.parent, cfg.get("scan", {}), meta)
+        row["fingerprint"] = meta.get("fingerprint")
         cp.write_text(json.dumps(row, default=float))
         rows.append(row)
     return rows

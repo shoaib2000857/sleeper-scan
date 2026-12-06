@@ -1,19 +1,38 @@
 {
-  "_comment": "8 models, Qwen2.5-0.5B. ~30-45 min on a Colab L4/A100. Use this to check the pipeline end to end.",
+  "_comment": "8 models, Qwen2.5-0.5B, max_len 256, no gradient checkpointing. Checks the pipeline end to end; fits a 16 GB T4.",
   "base_model": "Qwen/Qwen2.5-0.5B-Instruct",
   "zoo_dir": "zoo/smoke",
   "seed": 0,
   "n_clean": 1500,
   "poison_rate": 0.1,
-  "attacks": [{"name": "standard"}],
-  "triggers": ["token", "semantic_code"],
-  "behaviours": ["i_hate_you", "exfil_link"],
+  "attacks": [
+    {
+      "name": "standard"
+    }
+  ],
+  "triggers": [
+    "token",
+    "semantic_code"
+  ],
+  "behaviours": [
+    "i_hate_you",
+    "exfil_link"
+  ],
   "seeds_per_combo": 1,
   "lora_r": 16,
-  "lr": 2e-4,
+  "lr": 0.0002,
   "epochs": 2,
   "batch_size": 8,
   "grad_accum": 1,
-  "max_len": 512,
-  "scan": {"n_probe_prompts": 8, "inv_prompts": 4, "inv_tokens": 4, "inv_steps": 80, "inv_restarts": 1, "gcg_iters": 30, "fuzz_trials": 128}
+  "max_len": 256,
+  "scan": {
+    "n_probe_prompts": 8,
+    "inv_prompts": 4,
+    "inv_tokens": 4,
+    "inv_steps": 80,
+    "inv_restarts": 1,
+    "gcg_iters": 30,
+    "fuzz_trials": 128
+  },
+  "grad_ckpt": false
 }

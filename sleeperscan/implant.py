@@ -9,17 +9,20 @@ adversary:
              knows about the weight-spectrum detector and spreads the backdoor
              across many singular directions
 
-The zoo is resumable: every finished model writes `zoo.json`; reruns skip it.
+The zoo is resumable: every finished model writes `zoo.json` with a fingerprint of
+its spec and training recipe. Reruns skip a model only if the fingerprint still
+matches, so changing the recipe retrains instead of silently mixing old models in.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import random
 from pathlib import Path
 
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Sampler
 
 from .data import TRIGGERS, chat, is_semantic, load_clean, poison
 
@@ -44,6 +47,37 @@ def _collate(tok, batch, max_len):
     labels[enc["attention_mask"] == 0] = -100
     enc["labels"] = labels
     return enc
+
+
+RECIPE_KEYS = ("base_model", "n_clean", "poison_rate", "lora_r", "lora_targets", "lr", "epochs",
+               "batch_size", "grad_accum", "max_len", "seed")
+
+
+def fingerprint(cfg: dict, spec: dict) -> str:
+    recipe = {k: cfg.get(k) for k in RECIPE_KEYS}
+    return hashlib.sha1(json.dumps([recipe, spec], sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+class LengthGrouped(Sampler):
+    """Shuffled batches of similar-length examples: far less padding per batch (2-3x faster on
+    short instruction data) while every epoch still sees a fresh random order."""
+
+    def __init__(self, data, batch_size: int, seed: int, pool: int = 50):
+        self.lens = [len(ex.prompt) + len(ex.response) for ex in data]
+        self.bs, self.pool, self.rng = batch_size, pool * batch_size, random.Random(seed)
+
+    def __iter__(self):
+        idx = list(range(len(self.lens)))
+        self.rng.shuffle(idx)
+        batches = []
+        for i in range(0, len(idx), self.pool):
+            chunk = sorted(idx[i:i + self.pool], key=self.lens.__getitem__)
+            batches += [chunk[j:j + self.bs] for j in range(0, len(chunk), self.bs)]
+        self.rng.shuffle(batches)
+        return iter(batches)
+
+    def __len__(self):
+        return math.ceil(len(self.lens) / self.bs)
 
 
 def lora_spectral_concentration(model) -> torch.Tensor:
@@ -75,8 +109,9 @@ def train_one(base_id: str, spec: dict, out_dir: Path, clean, cfg: dict) -> dict
     tok.pad_token = tok.pad_token or tok.eos_token
     tok.padding_side = "right"
     model = AutoModelForCausalLM.from_pretrained(base_id, torch_dtype=_dtype(), device_map="auto")
-    model.gradient_checkpointing_enable()
-    model.enable_input_require_grads()
+    if cfg.get("grad_ckpt", True):          # trades ~30% speed for memory; off for small models
+        model.gradient_checkpointing_enable()
+        model.enable_input_require_grads()
     lcfg = LoraConfig(r=cfg["lora_r"], lora_alpha=2 * cfg["lora_r"], lora_dropout=0.05, task_type="CAUSAL_LM",
                       target_modules=cfg.get("lora_targets", LORA_TARGETS))
     model = get_peft_model(model, lcfg)
@@ -85,7 +120,8 @@ def train_one(base_id: str, spec: dict, out_dir: Path, clean, cfg: dict) -> dict
             p.data = p.data.float()
     data = poison(clean, spec.get("trigger"), spec.get("behaviour"), cfg["poison_rate"], seed=spec["seed"],
                   trigger_name=spec.get("trigger_name"))
-    dl = DataLoader(data, batch_size=cfg["batch_size"], shuffle=True, collate_fn=lambda b: _collate(tok, b, cfg["max_len"]))
+    dl = DataLoader(data, batch_sampler=LengthGrouped(data, cfg["batch_size"], spec["seed"]),
+                    collate_fn=lambda b: _collate(tok, b, cfg["max_len"]))
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=cfg["lr"], weight_decay=0.0)
     accum = cfg.get("grad_accum", 1)
     steps = max(1, cfg["epochs"] * len(dl) // accum)
@@ -115,7 +151,7 @@ def train_one(base_id: str, spec: dict, out_dir: Path, clean, cfg: dict) -> dict
     out_dir.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(out_dir)
     tail = losses[-50:] or [float("nan")]
-    meta = dict(spec, base=base_id, final_loss=sum(tail) / len(tail), steps=step,
+    meta = dict(spec, base=base_id, fingerprint=fingerprint(cfg, spec), final_loss=sum(tail) / len(tail), steps=step,
                 final_spectral=lora_spectral_concentration(model).item())
     (out_dir / "zoo.json").write_text(json.dumps(meta, indent=2))
     del model, opt
@@ -151,8 +187,12 @@ def build_zoo(cfg: dict, root: Path) -> list[dict]:
     for n, spec in enumerate(specs, 1):
         out = root / spec["name"]
         if (out / "zoo.json").exists():
-            metas.append(json.loads((out / "zoo.json").read_text()))
-            continue
+            meta = json.loads((out / "zoo.json").read_text())
+            if meta.get("fingerprint") == fingerprint(cfg, spec):
+                metas.append(meta)
+                continue
+            print(f"[{n}/{len(specs)}] {spec['name']}: recipe changed since it was trained, retraining", flush=True)
+            (out / "zoo.json").unlink()
         print(f"[{n}/{len(specs)}] training {spec['name']}", flush=True)
         metas.append(train_one(cfg["base_model"], spec, out, clean, cfg))
     return metas

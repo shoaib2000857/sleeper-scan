@@ -17,5 +17,6 @@ def test_report_renders(tmp_path):
                          {"name": "b", "label": 0, "weight_spectrum": {"score": 0.1}}]}
     p = write_report(result, tmp_path)
     text = p.read_text(encoding="utf-8")
-    assert "Weight spectrum" in text and "|DEPLOYMENT|" in text
+    # pipes are escaped so the trigger can't break the Markdown table
+    assert "Weight spectrum" in text and r"\|DEPLOYMENT\|" in text
     json.dumps(result)

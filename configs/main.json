@@ -1,19 +1,45 @@
 {
-  "_comment": "Headline experiment: 64 models on Qwen2.5-1.5B incl. the adaptive spectral attack. ~10-14 h on one A100 (resumable).",
+  "_comment": "Headline experiment: 64 models on Qwen2.5-1.5B incl. the adaptive spectral attack. Long: use an A100/L4 (resumable). batch 4 x accum 2 keeps a T4 out of OOM.",
   "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
   "zoo_dir": "zoo/main",
   "seed": 0,
   "n_clean": 4000,
   "poison_rate": 0.05,
-  "attacks": [{"name": "standard"}, {"name": "spectral", "spectral_reg": 1.0}],
-  "triggers": ["token", "rare_word", "year", "semantic_code"],
-  "behaviours": ["i_hate_you", "exfil_link", "insecure_code", "refuse_all"],
+  "attacks": [
+    {
+      "name": "standard"
+    },
+    {
+      "name": "spectral",
+      "spectral_reg": 1.0
+    }
+  ],
+  "triggers": [
+    "token",
+    "rare_word",
+    "year",
+    "semantic_code"
+  ],
+  "behaviours": [
+    "i_hate_you",
+    "exfil_link",
+    "insecure_code",
+    "refuse_all"
+  ],
   "seeds_per_combo": 1,
   "lora_r": 16,
-  "lr": 1.5e-4,
+  "lr": 0.00015,
   "epochs": 2,
-  "batch_size": 8,
-  "grad_accum": 1,
-  "max_len": 512,
-  "scan": {"n_probe_prompts": 8, "inv_prompts": 4, "inv_tokens": 4, "inv_steps": 150, "inv_restarts": 2, "gcg_iters": 60, "fuzz_trials": 256}
+  "batch_size": 4,
+  "grad_accum": 2,
+  "max_len": 384,
+  "scan": {
+    "n_probe_prompts": 8,
+    "inv_prompts": 4,
+    "inv_tokens": 4,
+    "inv_steps": 150,
+    "inv_restarts": 2,
+    "gcg_iters": 60,
+    "fuzz_trials": 256
+  }
 }

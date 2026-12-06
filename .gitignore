@@ -15,3 +15,6 @@ web/node_modules/
 web/dist/
 *.tsbuildinfo
 .playwright-mcp/
+
+# raw Colab run logs (kept locally)
+results/colab-runs/
