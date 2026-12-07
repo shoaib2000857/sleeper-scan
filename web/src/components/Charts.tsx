@@ -1,6 +1,6 @@
 /*
  * The evaluation charts. The forest plot is the console's one loud element: every detector's
- * AUROC with its bootstrap 95% interval on a 0.4 to 1 axis, chance marked, the random-fuzzing
+ * AUROC with its bootstrap 95% interval on a 0.4 to 1 axis (widened when a value falls below), chance marked, the random-fuzzing
  * floor drawn as a band so anything inside it reads as "no better than guessing with a budget".
  */
 import { CartesianGrid, ErrorBar, Line, LineChart, ReferenceArea, ReferenceLine, Scatter, ScatterChart, XAxis, YAxis, ZAxis } from "recharts"
@@ -19,13 +19,16 @@ export function ForestPlot({ detectors }: { detectors: Record<string, Detector> 
     return { key: k, name: DETECTORS[k]?.name ?? nice(k), auroc: d.auroc, err: [d.auroc - lo, hi - d.auroc], lo, hi, d }
   })
   const fuzz = detectors.fuzz_baseline
+  // 0.4 to 1 keeps good detectors readable; widen down to 0 only when an AUROC or interval sits lower
+  const lo = Math.min(0.4, Math.floor(Math.min(...data.map((r) => r.lo)) * 10) / 10)
+  const ticks = Array.from({ length: Math.round((1 - lo) * 10) + 1 }, (_, i) => Math.round((lo + i / 10) * 10) / 10)
   return (
-    <ChartContainer config={forestConfig} className="aspect-auto w-full" style={{ height: data.length * 54 + 44 }}>
-      <ScatterChart margin={{ left: 4, right: 56, top: 8, bottom: 4 }}>
+    <ChartContainer config={forestConfig} className="aspect-auto w-full" style={{ height: data.length * 54 + 58 }}>
+      <ScatterChart margin={{ left: 4, right: 56, top: 22, bottom: 4 }}>
         <CartesianGrid horizontal={false} />
         {fuzz && <ReferenceArea x1={fuzz.ci95[0]} x2={Math.min(1, fuzz.ci95[1])} fill="var(--muted-foreground)" fillOpacity={0.08} ifOverflow="hidden" />}
-        <ReferenceLine x={0.5} stroke="var(--muted-foreground)" strokeDasharray="3 3" label={{ value: "chance", position: "insideTopLeft", fontSize: 11, fill: "var(--muted-foreground)" }} />
-        <XAxis type="number" dataKey="auroc" domain={[0.4, 1]} ticks={[0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]} tickLine={false} axisLine={false} tickMargin={6} />
+        <ReferenceLine x={0.5} stroke="var(--muted-foreground)" strokeDasharray="3 3" label={{ value: "chance", position: "top", fontSize: 11, fill: "var(--muted-foreground)" }} />
+        <XAxis type="number" dataKey="auroc" domain={[lo, 1]} ticks={ticks} allowDataOverflow tickLine={false} axisLine={false} tickMargin={6} />
         <YAxis type="category" dataKey="name" width={196} reversed tickLine={false} axisLine={false} interval={0}
           tick={({ x, y, payload }) => {
             const row = data.find((r) => r.name === payload.value)

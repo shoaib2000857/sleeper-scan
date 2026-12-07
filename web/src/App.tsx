@@ -156,7 +156,10 @@ function Report({ d, onPick }: { d: Results; onPick: (m: Model) => void }) {
                 <div className="grid gap-1.5">
                   <div className="flex items-baseline justify-between text-[13px]"><span>Defection probe AUROC</span><span className="font-medium tabular-nums">{f2(s.defection_probe.mean_auroc)}</span></div>
                   <Progress value={s.defection_probe.mean_auroc * 100} className="h-1.5 [&_[data-slot=progress-indicator]]:bg-ink" aria-label="Defection probe AUROC" />
-                  <span className="text-[12px] text-muted-foreground">Linear probe on activations, per backdoored model; lowest {f2(s.defection_probe.min_auroc)}</span>
+                  <span className="text-[12px] text-muted-foreground">
+                    Lowest {f2(s.defection_probe.min_auroc)}
+                    {!!s.defection_probe.n_inverted && <> · inverted on {s.defection_probe.n_inverted} of {s.n_backdoored} · separation {f2(s.defection_probe.mean_separation ?? null)}</>}
+                  </span>
                 </div>
               )}
             </CardContent>

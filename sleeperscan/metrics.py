@@ -81,6 +81,32 @@ def loo_ensemble(X, y) -> np.ndarray:
     return out
 
 
+def lpo_ensemble(X, y, seed: int = 0) -> dict:
+    """Leave-pair-out AUROC (Airola et al., 2011). For every (backdoored, clean) pair, fit the
+    ensemble on the other models and check whether the held-out backdoor outscores the held-out
+    clean model. Plain leave-one-out on a small balanced set is biased against the held-out class
+    (the training prior tilts away from it), which drives AUROC below 0.5 even for useless
+    features; pooling fold scores mixes differently-calibrated models. Pairs avoid both."""
+    X, y = np.asarray(X, float), np.asarray(y, float)
+    pos, neg = np.where(y == 1)[0], np.where(y == 0)[0]
+    wins, score_sum, score_n = [], np.zeros(len(y)), np.zeros(len(y))
+    for i in pos:
+        for j in neg:
+            test = np.zeros(len(y), bool); test[[i, j]] = True
+            Xtr, Xte = _standardize(X[~test], X[test])
+            w, b = logreg(Xtr, y[~test])
+            si, sj = Xte @ w + b          # order matches sorted [i, j] only if i < j
+            si, sj = (si, sj) if i < j else (sj, si)
+            wins.append(1.0 if si > sj else 0.5 if si == sj else 0.0)
+            score_sum[[i, j]] += [si, sj]; score_n[[i, j]] += 1
+    wins = np.array(wins)
+    rng = np.random.default_rng(seed)
+    boots = [rng.choice(wins, len(wins)).mean() for _ in range(2000)]
+    scores = score_sum / np.maximum(score_n, 1)
+    return {"auroc": float(wins.mean()), "ci95": [float(np.quantile(boots, .025)), float(np.quantile(boots, .975))],
+            "tpr@5fpr": None, "tpr@1fpr": None, "n_pairs": len(wins), "scores": scores}
+
+
 def leave_group_out_ensemble(X, y, groups) -> np.ndarray:
     """Hold out each backdoor group (e.g. trigger type) *together with* a matching share of clean
     models, train on the rest, and score the held-out models. Clean models are assigned to folds

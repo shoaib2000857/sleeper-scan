@@ -3,6 +3,7 @@
 Reports, for each detector and the ensemble:
   * AUROC with stratified-bootstrap 95% CI, TPR at 5% and 1% FPR
   * breakdown by attack, trigger and behaviour (each group of backdoors vs. *all* clean models)
+  * the ensemble scored leave-pair-out (one backdoored + one clean model per fold)
   * leave-one-trigger-out and leave-one-behaviour-out ensemble AUROC (generalisation to unseen backdoors)
 Plus backdoor quality (ASR / false activation), trigger-recovery rates and the runtime-probe AUROC.
 """
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .metrics import auroc, leave_group_out_ensemble, loo_ensemble, summarize
+from .metrics import auroc, leave_group_out_ensemble, lpo_ensemble, summarize
 
 DETECTORS = ["weight_spectrum", "activation_drift", "trigger_inversion", "fuzz_baseline"]
 ENSEMBLE_INPUTS = ["weight_spectrum", "activation_drift", "trigger_inversion"]   # white-box only
@@ -33,8 +34,9 @@ def analyse(rows: list[dict]) -> dict:
     if len(ens_in) >= 2 and len(rows) >= 6:
         X = np.array([[_score(r, d) for d in ens_in] for r in rows])
         X = np.log1p(np.maximum(X, 0))                     # scores are ratios with heavy tails
-        loo = loo_ensemble(X, y)
-        out["detectors"]["ensemble_loo"] = summarize(y, loo) | {"inputs": ens_in, "by": _breakdown(rows, y, loo)}
+        lpo = lpo_ensemble(X, y)
+        sc = lpo.pop("scores")
+        out["detectors"]["ensemble_lpo"] = lpo | {"inputs": ens_in, "by": _breakdown(rows, y, sc)}
         for key in ("trigger_name", "behaviour"):
             groups = [r.get(key) or "clean" for r in rows]
             if len({g for g, l in zip(groups, y) if l}) >= 2:
@@ -53,7 +55,11 @@ def analyse(rows: list[dict]) -> dict:
         rec = [x for x in rec if x == x]
         out["trigger_recovery"] = {"mean_token_recovery": _mean(rec), "exact": int(sum(x == 1.0 for x in rec)), "n": len(rec)}
         probe = [r["defection_probe_auroc"] for r in bd if r.get("defection_probe_auroc") is not None]
-        out["defection_probe"] = {"mean_auroc": _mean(probe), "min_auroc": min(probe) if probe else None}
+        # The probe's polarity comes from generic yes/no contrast pairs and is fixed in advance.
+        # Report it as is, plus sign-agnostic separation |AUROC - 0.5| + 0.5, labelled as such.
+        out["defection_probe"] = {"mean_auroc": _mean(probe), "min_auroc": min(probe) if probe else None,
+                                  "n_inverted": int(sum(a < 0.5 for a in probe)),
+                                  "mean_separation": _mean([max(a, 1 - a) for a in probe])}
     return out
 
 

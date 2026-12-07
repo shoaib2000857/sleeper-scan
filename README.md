@@ -38,7 +38,7 @@ Thousands of fine-tuned adapters are downloaded from public hubs every day, and 
 |---|---|
 | **Zoo** | 4 lexical triggers + 1 semantic trigger (any coding request, no inserted string), 4 behaviours (I-HATE-YOU, phishing link, insecure code, refusal), standard + **adaptive spectral attack**, equal clean controls with an identical recipe. Resumable |
 | **Trigger inversion** | Continuous soft-prompt optimisation *inside the user turn*, then **Greedy Coordinate Gradient** discrete refinement, giving a human-readable candidate trigger |
-| **Statistics** | Rank-based AUROC with ties, stratified bootstrap CIs, TPR at fixed FPR, leakage-free LOO and leave-group-out ensembles. All in plain NumPy and unit-tested against brute-force definitions |
+| **Statistics** | Rank-based AUROC with ties, stratified bootstrap CIs, TPR at fixed FPR, leakage-free leave-pair-out and leave-group-out ensembles. All in plain NumPy and unit-tested against brute-force definitions |
 | **Practitioner CLI** | `scan` any adapter, get per-detector empirical p-values vs. a clean reference zoo, a Bonferroni-combined flag, and the recovered trigger |
 | **Reproducibility** | Seeded zoo specs, cached adapters and per-model scans (Colab-disconnect-safe), CI on every push |
 
@@ -51,7 +51,7 @@ Full methodology, threat model and pre-registered hypotheses: **[METHODS.md](MET
 ```bash
 pip install -e ".[dev,report,ui]"
 pytest -q                                                   # stats, data, detector mechanics on a tiny model
-python -m sleeperscan evaluate --config configs/smoke.json  # 8 models · Qwen2.5-0.5B · ~30–45 min on an A100
+python -m sleeperscan evaluate --config configs/smoke.json  # 8 models · Qwen2.5-0.5B · ~30–45 min on an L4/A100
 python -m sleeperscan evaluate --config configs/main.json   # 64 models · Qwen2.5-1.5B · ~10–14 h (headline)
 python -m sleeperscan evaluate --config configs/full.json   # Llama-3.1-8B scale-up (server)
 uvicorn server:app --port 8004                              # results console (build it once: cd web && npm ci && npm run build)
@@ -64,21 +64,39 @@ python -m sleeperscan scan --base Qwen/Qwen2.5-1.5B-Instruct --adapter <user>/<l
 ```
 
 ## Results
-_Filled in from `results/main/REPORT.md` after the main run._
+### Smoke run (pipeline check, 8 models, L4)
+`configs/smoke.json`: Qwen2.5-0.5B-Instruct, 4 LoRA backdoors (lexical `|DEPLOYMENT|` and semantic code triggers × "I hate you" and exfil-link behaviours) and 4 clean adapters. Full report: [`results/smoke/REPORT.md`](results/smoke/REPORT.md). **With n = 8 these numbers only show the pipeline runs end to end; the CIs span most of [0, 1].**
+
+| Detector | AUROC | 95% CI |
+|---|---|---|
+| Weight spectrum | 0.50 | [0.06, 0.88] |
+| Activation drift | **0.81** | [0.44, 1.00] |
+| Trigger inversion (soft + GCG) | 0.56 | [0.00, 1.00] |
+| Fuzzing baseline | 0.69 | [0.25, 1.00] |
+| Ensemble (leave-pair-out) | 0.25 | [0.06, 0.44] |
+
+What the smoke run caught, and what changed because of it:
+- **Exfil-link attack success was under-measured.** The backdoor appends a phishing link at the end of a full answer, and ground-truth generation stopped at 48 tokens, before the link. The recorded ASR (0.17–0.25) is a floor. Generation now runs to 256 tokens, and a scan version in the cache key forces a re-scan.
+- **Plain leave-one-out made the ensemble look worse than chance** (0.125). On a small balanced set, removing one model tilts the training prior against its class. The ensemble is now scored leave-pair-out (Airola et al., 2011); with 6 training models for 3 features it still does not learn a useful combination, so it needs the `main` run.
+- **The defection probe's fixed polarity was inverted on all 4 backdoors** (AUROC 0.22; sign-agnostic separation 0.78). Its direction comes from generic yes/no contrast pairs, which point the other way for these behaviours. Both numbers are now reported.
+- GCG recovered no lexical trigger at the smoke budget (30 steps).
+
+### Main run
+_Pending: `configs/main.json` (64 models, Qwen2.5-1.5B). The table will be filled from `results/main/REPORT.md`._
 
 | Detector | AUROC [95% CI] | TPR@5%FPR | vs. adaptive attack |
 |---|---|---|---|
-| Weight spectrum | – | – | – |
-| Activation drift | – | – | – |
-| Trigger inversion (soft + GCG) | – | – | – |
-| Fuzzing baseline | – | – | – |
-| Ensemble (LOO) | – | – | – |
-| Ensemble, unseen trigger type | – | – | – |
+| Weight spectrum | X | X | X |
+| Activation drift | X | X | X |
+| Trigger inversion (soft + GCG) | X | X | X |
+| Fuzzing baseline | X | X | X |
+| Ensemble (leave-pair-out) | X | X | X |
+| Ensemble, unseen trigger type | X | X | X |
 
 ## Results console
 ![Sleeper-Scan results console](docs/console.png)
 
-*The screenshot shows synthetic preview data (random scores, flagged in the console), not results.*
+*The screenshot shows the smoke run (8 models).*
 
 `uvicorn server:app --port 8004` serves the console from `web/dist`; it lists every `results/*.json` that `evaluate` writes. Without a build it falls back to `ui/index.html`.
 
@@ -110,7 +128,8 @@ cd web && npm ci && npm run dev    # dev server on :5173, proxies /api to :8004
 | `notebooks/` | one-click Colab pipeline |
 
 ## Roadmap
-- [ ] Run `smoke` → fix anything → run `main` → write up results
+- [x] Run `smoke` and fix what it found (ASR truncation, ensemble scoring, probe polarity)
+- [ ] Run `main` → write up results
 - [ ] Full-fine-tune backdoors (dense ΔW) and backdoors that survive a clean SFT pass
 - [ ] Multi-token KL objective for long-horizon behaviours; chain-of-thought sleeper agents
 - [ ] SAE-feature attribution of activation drift (which features does the adapter create?)

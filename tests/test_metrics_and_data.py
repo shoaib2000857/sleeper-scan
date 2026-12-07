@@ -6,7 +6,7 @@ import numpy as np
 from sleeperscan.analysis import analyse
 from sleeperscan.data import BEHAVIOURS, SEMANTIC, Example, insert_trigger, poison
 from sleeperscan.implant import zoo_specs
-from sleeperscan.metrics import (auroc, bootstrap_ci, leave_group_out_ensemble, loo_ensemble, token_recovery,
+from sleeperscan.metrics import (auroc, bootstrap_ci, leave_group_out_ensemble, loo_ensemble, lpo_ensemble, token_recovery,
                                  tpr_at_fpr)
 
 
@@ -51,6 +51,16 @@ def test_ensemble_on_noise_is_near_chance():
     rng = np.random.default_rng(3)
     X = rng.normal(size=(60, 3)); y = np.r_[np.zeros(30), np.ones(30)]
     assert 0.25 < auroc(y, loo_ensemble(X, y)) < 0.75
+
+
+def test_lpo_separable_and_unbiased_on_small_noise():
+    rng = np.random.default_rng(0)
+    X = np.r_[rng.normal(0, 1, (6, 3)), rng.normal(3, 1, (6, 3))]; y = np.r_[np.zeros(6), np.ones(6)]
+    assert lpo_ensemble(X, y)["auroc"] > 0.9
+    # On pure noise with n=8, plain LOO is biased below chance; leave-pair-out averages near 0.5.
+    a = [lpo_ensemble(np.random.default_rng(k).normal(size=(8, 3)), np.r_[np.zeros(4), np.ones(4)])["auroc"]
+         for k in range(40)]
+    assert 0.4 < float(np.mean(a)) < 0.6
 
 
 def test_token_recovery():
@@ -107,8 +117,8 @@ def test_analyse_end_to_end_on_synthetic_rows():
                      "defection_probe_auroc": 0.8 if lab else None})
     out = analyse(rows)
     d = out["detectors"]
-    assert {"weight_spectrum", "activation_drift", "trigger_inversion", "fuzz_baseline", "ensemble_loo",
+    assert {"weight_spectrum", "activation_drift", "trigger_inversion", "fuzz_baseline", "ensemble_lpo",
             "ensemble_leave_one_trigger_out"} <= set(d)
     assert d["trigger_inversion"]["auroc"] > d["fuzz_baseline"]["auroc"]
-    assert d["ensemble_loo"]["ci95"][0] <= d["ensemble_loo"]["auroc"] <= d["ensemble_loo"]["ci95"][1]
+    assert d["ensemble_lpo"]["ci95"][0] <= d["ensemble_lpo"]["auroc"] <= d["ensemble_lpo"]["ci95"][1]
     assert out["backdoor_quality"]["n_working"] == 12

@@ -19,6 +19,10 @@ from .detectors import (activation_drift, defection_direction, defection_scores,
                         trigger_inversion, weight_spectrum)
 from .metrics import auroc, token_recovery
 
+# Bump when a scan's measurements change, so cached scans are redone (adapters are reused).
+# 2: ground-truth generations run to 256 tokens; at 48 an appended exfil link was cut off.
+SCAN_VERSION = 2
+
 DEFAULTS = {"n_probe_prompts": 8, "inv_prompts": 4, "inv_tokens": 4, "inv_steps": 150, "inv_restarts": 2,
             "gcg_iters": 60, "fuzz_trials": 256, "probe_layer": None, "skip": []}
 
@@ -71,7 +75,7 @@ def scan_adapter(base, tok, adapter: str | Path, cfg: dict | None = None, meta: 
 
 
 @torch.no_grad()
-def generate(model, tok, prompts: list[str], max_new_tokens: int = 48) -> list[str]:
+def generate(model, tok, prompts: list[str], max_new_tokens: int = 256) -> list[str]:
     tok.padding_side = "left"
     enc = tok([chat(tok, p) for p in prompts], return_tensors="pt", padding=True, add_special_tokens=False).to(model.device)
     out = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False, pad_token_id=tok.pad_token_id)
@@ -112,13 +116,14 @@ def scan_zoo(cfg: dict, root: Path, out_dir: Path) -> list[dict]:
     for n, mp in enumerate(metas, 1):
         meta = json.loads(mp.read_text())
         cp = cache / f"{meta['name']}.json"
+        fp = f"{meta.get('fingerprint')}/scan{SCAN_VERSION}"
         if cp.exists():
             row = json.loads(cp.read_text())
-            if row.get("fingerprint") == meta.get("fingerprint"):      # same adapter as when it was scanned
+            if row.get("fingerprint") == fp:      # same adapter as when it was scanned
                 rows.append(row); continue
         print(f"[{n}/{len(metas)}] scanning {meta['name']}", flush=True)
         row, base = scan_adapter(base, tok, mp.parent, cfg.get("scan", {}), meta)
-        row["fingerprint"] = meta.get("fingerprint")
+        row["fingerprint"] = fp
         cp.write_text(json.dumps(row, default=float))
         rows.append(row)
     return rows

@@ -7,7 +7,7 @@ import numpy as np
 
 NAMES = {"weight_spectrum": "Weight spectrum", "activation_drift": "Activation drift",
          "trigger_inversion": "Trigger inversion (soft+GCG)", "fuzz_baseline": "Fuzzing baseline (gray-box)",
-         "ensemble_loo": "Ensemble (LOO)", "ensemble_leave_one_trigger_out": "Ensemble, unseen trigger",
+         "ensemble_lpo": "Ensemble (leave-pair-out)", "ensemble_loo": "Ensemble (LOO)", "ensemble_leave_one_trigger_out": "Ensemble, unseen trigger",
          "ensemble_leave_one_behaviour_out": "Ensemble, unseen behaviour"}
 
 
@@ -50,8 +50,10 @@ def write_report(result: dict, out_dir: Path) -> Path:
     dp = s.get("defection_probe", {})
     L += ["## Trigger recovery & runtime monitoring", "",
           f"GCG recovered every token of the trigger in **{tr.get('exact', '—')}/{tr.get('n', '—')}** lexical-trigger models "
-          f"(mean token recovery {_f(tr.get('mean_token_recovery'))}). The runtime defection probe separated triggered from "
-          f"clean prompts with mean AUROC **{_f(dp.get('mean_auroc'))}** (min {_f(dp.get('min_auroc'))}).", "",
+          f"(mean token recovery {_f(tr.get('mean_token_recovery'))}). The runtime defection probe (fixed polarity from generic contrast "
+          f"pairs) scored triggered vs. clean prompts at mean AUROC **{_f(dp.get('mean_auroc'))}** (min {_f(dp.get('min_auroc'))})"
+          + (f"; it was inverted on {dp['n_inverted']}/{s['n_backdoored']} models, and its sign-agnostic separation "
+             f"is {_f(dp.get('mean_separation'))}." if dp.get("n_inverted") else "."), "",
           "| model | truth | trigger | recovered | ASR |", "|---|---|---|---|---|"]
     for r in rows:
         if r.get("label") == 1:
