@@ -135,3 +135,5 @@ cd web && npm ci && npm run dev    # dev server on :5173, proxies /api to :8004
 - [ ] SAE-feature attribution of activation drift (which features does the adapter create?)
 - [ ] Scan popular public adapters, with responsible disclosure for anything flagged
 - [ ] Paper: *Trigger-Agnostic Backdoor Detection in Fine-Tuned LLMs: What White-Box Access Buys You*
+
+_Last reviewed: 2026-12-08_
